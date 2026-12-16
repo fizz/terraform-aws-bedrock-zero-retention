@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+      - name: ASCII in descriptions
+        run: scripts/check-ascii.sh
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - uses: terraform-linters/setup-tflint@v4
+      - name: tflint
+        run: |
+          tflint --init
+          tflint --recursive --minimum-failure-severity=warning
+
+  script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: unit tests
+        run: python -I tests/test_script.py -v
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module: [".", "modules/read-role", "modules/scp"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: terraform test
+        working-directory: ${{ matrix.module }}
+        run: |
+          terraform init -backend=false
+          terraform validate
+          terraform test
+
+  examples:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        example: ["examples/organization", "examples/organization/bootstrap"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: terraform validate
+        working-directory: ${{ matrix.example }}
+        run: |
+          terraform init -backend=false
+          terraform validate
