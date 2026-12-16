@@ -13,7 +13,7 @@ run "govcloud_role_pattern" {
   }
 
   assert {
-    condition     = jsonencode(jsondecode(output.policy_json).Statement[0].Condition.ArnNotLike["aws:PrincipalArn"]) == jsonencode(["arn:aws-us-gov:iam::*:role/RetentionAdmin"])
+    condition     = alltrue([for statement in jsondecode(output.policy_json).Statement : jsonencode(statement.Condition.ArnNotLike["aws:PrincipalArn"]) == jsonencode(["arn:aws-us-gov:iam::*:role/RetentionAdmin"])])
     error_message = "Got ${output.policy_json}"
   }
 }

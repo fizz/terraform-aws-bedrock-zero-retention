@@ -14,7 +14,7 @@ variables {
   ]
 }
 
-run "read_policy_has_one_action" {
+run "read_policy_has_only_read_actions" {
   command = plan
 
   assert {
@@ -22,7 +22,11 @@ run "read_policy_has_one_action" {
     error_message = "One statement."
   }
   assert {
-    condition     = jsonencode(jsondecode(aws_iam_role_policy.read.policy).Statement[0].Action) == jsonencode(["bedrock:GetAccountDataRetention"])
+    condition = jsonencode(jsondecode(aws_iam_role_policy.read.policy).Statement[0].Action) == jsonencode([
+      "bedrock:GetAccountDataRetention",
+      "bedrock-mantle:GetAccountDataRetention",
+      "bedrock:GetTrustedAccessProgram",
+    ])
     error_message = "Got ${aws_iam_role_policy.read.policy}"
   }
   assert {

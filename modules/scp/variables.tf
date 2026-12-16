@@ -7,7 +7,7 @@ variable "name" {
 variable "description" {
   description = "Description of the service control policy."
   type        = string
-  default     = "Denies changing the Bedrock data retention mode to anything but the target mode."
+  default     = "Denies setting a Bedrock data retention mode other than the target mode, on bedrock-runtime and bedrock-mantle."
 }
 
 variable "mode" {
@@ -45,7 +45,7 @@ variable "exempt_role_names" {
 }
 
 variable "include_project_actions" {
-  description = "Also deny bedrock:CreateProject and bedrock:UpdateProject when they set a data retention mode other than the target mode or inherit."
+  description = "Also deny CreateProject and UpdateProject, on both bedrock and bedrock-mantle, when they set a data retention mode other than the target mode. A CreateProject request always sets a mode (inherit when none is given), so projects must then be created with the target mode."
   type        = bool
   default     = false
 }

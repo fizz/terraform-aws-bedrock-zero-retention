@@ -27,13 +27,20 @@ locals {
     ]
   }
 
+  # The account data retention setting on both endpoints, and the openai-zdr
+  # trusted access program status. bedrock-mantle is the service prefix of the
+  # mantle endpoint, as in AWS's published ZDR SCP.
   read_policy = {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "ReadBedrockDataRetention"
-        Effect   = "Allow"
-        Action   = ["bedrock:GetAccountDataRetention"]
+        Sid    = "ReadBedrockDataRetention"
+        Effect = "Allow"
+        Action = [
+          "bedrock:GetAccountDataRetention",
+          "bedrock-mantle:GetAccountDataRetention",
+          "bedrock:GetTrustedAccessProgram",
+        ]
         Resource = "*"
       },
     ]
@@ -43,7 +50,7 @@ locals {
 resource "aws_iam_role" "this" {
   name                 = var.role_name
   path                 = var.role_path
-  description          = "Reads the Bedrock account data retention mode. No other permission."
+  description          = "Reads the Bedrock account data retention modes and the openai-zdr program status. No other permission."
   assume_role_policy   = jsonencode(local.trust_policy)
   max_session_duration = var.max_session_duration
   permissions_boundary = var.permissions_boundary_arn

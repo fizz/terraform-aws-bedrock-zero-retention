@@ -27,6 +27,31 @@ variable "mode" {
   }
 }
 
+variable "endpoints" {
+  description = "Bedrock endpoints whose account data retention setting to manage. Each endpoint keeps its own setting per Region. One or both of bedrock-runtime, bedrock-mantle."
+  type        = list(string)
+  default     = ["bedrock-runtime", "bedrock-mantle"]
+
+  validation {
+    condition     = length(var.endpoints) > 0
+    error_message = "Give at least one endpoint."
+  }
+  validation {
+    condition     = alltrue([for endpoint in var.endpoints : contains(["bedrock-runtime", "bedrock-mantle"], endpoint)])
+    error_message = "Each endpoint must be bedrock-runtime or bedrock-mantle."
+  }
+  validation {
+    condition     = length(distinct(var.endpoints)) == length(var.endpoints)
+    error_message = "List each endpoint once."
+  }
+}
+
+variable "check_openai_zdr" {
+  description = "Read the account's openai-zdr trusted access program status at plan time, and warn when mode is none and the status is not enabled. Set false to skip the read."
+  type        = bool
+  default     = true
+}
+
 variable "assume_role_arn" {
   description = "Role the apply assumes to set the mode, for example an administrator role in a member account. Null uses the caller's own credentials."
   type        = string

@@ -14,20 +14,34 @@ run "renders_default" {
     error_message = "Got ${aws_organizations_policy.this.type}"
   }
   assert {
-    condition     = length(jsondecode(output.policy_json).Statement) == 1
-    error_message = "Got ${output.policy_json}"
+    condition     = length(jsondecode(output.policy_json).Statement) == 2
+    error_message = "One statement per endpoint. Got ${output.policy_json}"
   }
   assert {
     condition     = jsonencode(jsondecode(output.policy_json).Statement[0].Action) == jsonencode(["bedrock:PutAccountDataRetention"])
     error_message = "Got ${output.policy_json}"
   }
   assert {
-    condition     = jsondecode(output.policy_json).Statement[0].Effect == "Deny"
+    condition     = jsonencode(jsondecode(output.policy_json).Statement[1].Action) == jsonencode(["bedrock-mantle:PutAccountDataRetention"])
     error_message = "Got ${output.policy_json}"
   }
   assert {
-    condition     = jsonencode(jsondecode(output.policy_json).Statement[0].Condition) == jsonencode({ StringNotEquals = { "bedrock:DataRetentionMode" = "none" } })
-    error_message = "With no exemptions the only condition is the mode. Got ${output.policy_json}"
+    condition     = alltrue([for statement in jsondecode(output.policy_json).Statement : statement.Effect == "Deny" && statement.Resource == "*"])
+    error_message = "Got ${output.policy_json}"
+  }
+  assert {
+    condition = jsonencode(jsondecode(output.policy_json).Statement[0].Condition) == jsonencode({
+      StringNotEquals = { "bedrock:DataRetentionMode" = "none" }
+      Null            = { "bedrock:DataRetentionMode" = "false" }
+    })
+    error_message = "With no exemptions the only conditions are the mode and its Null check. Got ${output.policy_json}"
+  }
+  assert {
+    condition = jsonencode(jsondecode(output.policy_json).Statement[1].Condition) == jsonencode({
+      StringNotEquals = { "bedrock-mantle:DataRetentionMode" = "none" }
+      Null            = { "bedrock-mantle:DataRetentionMode" = "false" }
+    })
+    error_message = "The mantle statement uses the mantle condition key. Got ${output.policy_json}"
   }
   assert {
     condition     = length(aws_organizations_policy_attachment.this) == 0
@@ -36,6 +50,41 @@ run "renders_default" {
   assert {
     condition     = output.policy_json == aws_organizations_policy.this.content
     error_message = "The output is the policy content."
+  }
+}
+
+# With the project actions and no exemptions, the statements are the ones AWS
+# publishes under "Control access to ZDR" in
+# https://docs.aws.amazon.com/bedrock/latest/userguide/openai-zdr.html
+# The Sids differ, because the target mode is a variable here.
+run "matches_aws_published_scp" {
+  command = plan
+  variables {
+    include_project_actions = true
+  }
+
+  assert {
+    condition = jsonencode([for statement in jsondecode(output.policy_json).Statement : { for key, value in statement : key => value if key != "Sid" }]) == jsonencode([
+      {
+        Effect   = "Deny"
+        Action   = ["bedrock:PutAccountDataRetention", "bedrock:CreateProject", "bedrock:UpdateProject"]
+        Resource = "*"
+        Condition = {
+          StringNotEquals = { "bedrock:DataRetentionMode" = "none" }
+          Null            = { "bedrock:DataRetentionMode" = "false" }
+        }
+      },
+      {
+        Effect   = "Deny"
+        Action   = ["bedrock-mantle:PutAccountDataRetention", "bedrock-mantle:CreateProject", "bedrock-mantle:UpdateProject"]
+        Resource = "*"
+        Condition = {
+          StringNotEquals = { "bedrock-mantle:DataRetentionMode" = "none" }
+          Null            = { "bedrock-mantle:DataRetentionMode" = "false" }
+        }
+      },
+    ])
+    error_message = "Got ${output.policy_json}"
   }
 }
 
@@ -49,11 +98,11 @@ run "exemptions" {
   }
 
   assert {
-    condition = jsonencode(jsondecode(output.policy_json).Statement[0].Condition.ArnNotLike["aws:PrincipalArn"]) == jsonencode([
+    condition = alltrue([for statement in jsondecode(output.policy_json).Statement : jsonencode(statement.Condition.ArnNotLike["aws:PrincipalArn"]) == jsonencode([
       "arn:aws:iam::222222222222:role/break-glass",
       "arn:aws:iam::*:role/RetentionAdmin",
-    ])
-    error_message = "Got ${output.policy_json}"
+    ])])
+    error_message = "Both statements carry the principal exemptions. Got ${output.policy_json}"
   }
   assert {
     condition = jsonencode(jsondecode(output.policy_json).Statement[0].Condition.StringNotEquals) == jsonencode({
@@ -63,16 +112,25 @@ run "exemptions" {
     error_message = "The account exemption and the mode share one StringNotEquals block. Got ${output.policy_json}"
   }
   assert {
+    condition = jsonencode(jsondecode(output.policy_json).Statement[1].Condition.StringNotEquals) == jsonencode({
+      "aws:PrincipalAccount"             = ["111111111111"]
+      "bedrock-mantle:DataRetentionMode" = "none"
+    })
+    error_message = "Got ${output.policy_json}"
+  }
+  assert {
     condition     = length(aws_organizations_policy_attachment.this) == 2
     error_message = "One attachment per target."
   }
 }
 
-run "project_actions" {
+run "project_actions_other_mode" {
   command = plan
   variables {
     include_project_actions = true
     mode                    = "aws_review"
+    exempt_account_ids      = ["111111111111"]
+    exempt_role_names       = ["RetentionAdmin"]
   }
 
   assert {
@@ -80,18 +138,15 @@ run "project_actions" {
     error_message = "Got ${output.policy_json}"
   }
   assert {
-    condition     = jsonencode(jsondecode(output.policy_json).Statement[1].Action) == jsonencode(["bedrock:CreateProject", "bedrock:UpdateProject"])
-    error_message = "Got ${output.policy_json}"
-  }
-  assert {
-    condition = jsonencode(jsondecode(output.policy_json).Statement[1].Condition) == jsonencode({
-      Null            = { "bedrock:DataRetentionMode" = "false" }
-      StringNotEquals = { "bedrock:DataRetentionMode" = ["aws_review", "inherit"] }
-    })
+    condition     = jsonencode(jsondecode(output.policy_json).Statement[1].Action) == jsonencode(["bedrock-mantle:PutAccountDataRetention", "bedrock-mantle:CreateProject", "bedrock-mantle:UpdateProject"])
     error_message = "Got ${output.policy_json}"
   }
   assert {
     condition     = jsondecode(output.policy_json).Statement[0].Condition.StringNotEquals["bedrock:DataRetentionMode"] == "aws_review"
+    error_message = "Only the target mode is allowed, inherit included. Got ${output.policy_json}"
+  }
+  assert {
+    condition     = jsondecode(output.policy_json).Statement[1].Condition.StringNotEquals["bedrock-mantle:DataRetentionMode"] == "aws_review"
     error_message = "Got ${output.policy_json}"
   }
   assert {

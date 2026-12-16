@@ -17,48 +17,48 @@ locals {
     } : {},
   )
 
-  # bedrock:DataRetentionMode is the condition key the service authorization
-  # reference lists for bedrock:PutAccountDataRetention. StringNotEquals and
-  # aws:PrincipalAccount share an operator, so they are merged into one block.
-  account_statement = {
-    Sid      = "DenyAccountDataRetentionChange"
-    Effect   = "Deny"
-    Action   = ["bedrock:PutAccountDataRetention"]
-    Resource = "*"
-    Condition = merge(
-      local.exempt_conditions,
-      {
-        StringNotEquals = merge(
-          lookup(local.exempt_conditions, "StringNotEquals", {}),
-          { "bedrock:DataRetentionMode" = var.mode },
-        )
-      },
-    )
-  }
+  # One statement per endpoint, as in the SCP AWS publishes under "Control
+  # access to ZDR" in
+  # https://docs.aws.amazon.com/bedrock/latest/userguide/openai-zdr.html
+  # Each endpoint has its own service prefix and its own DataRetentionMode
+  # condition key. The Null check limits the deny to requests that set a mode,
+  # so project renames still work. A CreateProject request always sets a mode,
+  # inherit when none is given, so with the project actions included a project
+  # must be created with the target mode.
+  # StringNotEquals and aws:PrincipalAccount share an operator, so they are
+  # merged into one block.
+  # Service prefix of each endpoint: bedrock-runtime is authorized under
+  # bedrock, bedrock-mantle under bedrock-mantle.
+  services = [
+    { prefix = "bedrock", sid = "DenyBedrockRuntimeDataRetentionChange" },
+    { prefix = "bedrock-mantle", sid = "DenyBedrockMantleDataRetentionChange" },
+  ]
 
-  # Projects can carry their own data retention mode. A project left at
-  # inherit follows the account. The Null check skips requests that do not
-  # name a mode, so plain project creation still works.
-  project_statement = {
-    Sid      = "DenyProjectDataRetentionChange"
-    Effect   = "Deny"
-    Action   = ["bedrock:CreateProject", "bedrock:UpdateProject"]
-    Resource = "*"
-    Condition = merge(
-      local.exempt_conditions,
-      {
-        Null = { "bedrock:DataRetentionMode" = "false" }
-        StringNotEquals = merge(
-          lookup(local.exempt_conditions, "StringNotEquals", {}),
-          { "bedrock:DataRetentionMode" = distinct([var.mode, "inherit"]) },
-        )
-      },
-    )
-  }
+  statements = [
+    for service in local.services : {
+      Sid    = service.sid
+      Effect = "Deny"
+      Action = concat(
+        ["${service.prefix}:PutAccountDataRetention"],
+        var.include_project_actions ? ["${service.prefix}:CreateProject", "${service.prefix}:UpdateProject"] : [],
+      )
+      Resource = "*"
+      Condition = merge(
+        local.exempt_conditions,
+        {
+          StringNotEquals = merge(
+            lookup(local.exempt_conditions, "StringNotEquals", {}),
+            { "${service.prefix}:DataRetentionMode" = var.mode },
+          )
+          Null = { "${service.prefix}:DataRetentionMode" = "false" }
+        },
+      )
+    }
+  ]
 
   policy = {
     Version   = "2012-10-17"
-    Statement = concat([local.account_statement], var.include_project_actions ? [local.project_statement] : [])
+    Statement = local.statements
   }
   policy_json = jsonencode(local.policy)
 }
