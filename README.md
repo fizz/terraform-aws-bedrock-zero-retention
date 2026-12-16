@@ -135,7 +135,11 @@ module "bedrock_zero_retention" {
 }
 ```
 
-`read_role_arn` falls back to `assume_role_arn` when it is null. Keep the read role and the CI plan role in a separate root that an operator applies, because creating the read role needs the member's administrator role. `examples/organization` shows the full layout, with that split into `bootstrap/`.
+`read_role_arn` falls back to `assume_role_arn` when it is null.
+
+An SCP can deny the read role some Regions. Control Tower's Region deny is one: it refuses every principal except `AWSControlTowerExecution` outside the governed Regions. Set `read_regions` to the Regions the read role may use there, and `assume_role_arn` to `AWSControlTowerExecution`. The apply still sets every Region in `regions`. A Region that is not read is never reported as drifted, so its setter runs when it is created and not again.
+
+Keep the read role and the CI plan role in a separate root that an operator applies, because creating the read role needs the member's administrator role. `examples/organization` shows the full layout, with that split into `bootstrap/`.
 
 The read role trusts each principal's account root and narrows it with an `aws:PrincipalArn` condition. Naming a role ARN directly as the Principal binds the trust to that role's unique ID, and the trust breaks if the role is recreated. The condition form survives that and allows wildcards, for example an SSO role pattern.
 
@@ -176,6 +180,7 @@ The AWS page also says the SCP does not change modes that are already set. Setti
 | `check_openai_zdr` | `true` | Read the `openai-zdr` status and warn when `mode` is `none` and the status is not `enabled`. |
 | `assume_role_arn` | `null` | Role the apply assumes to set the mode. |
 | `read_role_arn` | `null` | Role the plan-time read assumes. Null falls back to `assume_role_arn`. |
+| `read_regions` | `null` | Regions the plan-time read checks, a subset of `regions`. Null reads every Region. Regions not read count as in sync. |
 | `profile` | `null` | AWS CLI profile the scripts start from. |
 | `session_name` | `"bedrock-zero-retention"` | Role session name. |
 

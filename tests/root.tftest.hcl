@@ -291,3 +291,43 @@ run "rejects_bad_role_arn" {
   }
   expect_failures = [var.read_role_arn]
 }
+
+run "read_regions_subset" {
+  command = plan
+  variables {
+    read_regions = ["us-east-1"]
+  }
+
+  assert {
+    condition     = data.external.live.query.regions == "us-east-1"
+    error_message = "The read checks only read_regions. Got ${data.external.live.query.regions}"
+  }
+  assert {
+    condition     = length(terraform_data.mode) == 4
+    error_message = "The apply still sets every Region in regions."
+  }
+  assert {
+    condition     = jsonencode(output.drifted_endpoints) == jsonencode(["us-east-1/bedrock-mantle"])
+    error_message = "A Region that is not read is never drifted. Got ${jsonencode(output.drifted_endpoints)}"
+  }
+  assert {
+    condition     = terraform_data.mode["us-west-2/bedrock-runtime"].triggers_replace == "none"
+    error_message = "A target in a Region that is not read keeps the plain target mode as its trigger."
+  }
+}
+
+run "rejects_read_region_outside_regions" {
+  command = plan
+  variables {
+    read_regions = ["us-east-1", "eu-west-1"]
+  }
+  expect_failures = [data.external.live]
+}
+
+run "rejects_empty_read_regions" {
+  command = plan
+  variables {
+    read_regions = []
+  }
+  expect_failures = [var.read_regions]
+}
