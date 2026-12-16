@@ -13,26 +13,37 @@ locals {
     }
   }
 
+  # Regions the plan-time read checks. A target in a Region outside this list
+  # has no live mode and counts as in sync.
+  read_regions = var.read_regions != null ? var.read_regions : var.regions
+
   live_modes        = jsondecode(data.external.live.result.modes)
-  drifted_endpoints = sort([for key in keys(local.targets) : key if lookup(local.live_modes, key, "") != var.mode])
+  drifted_endpoints = sort([for key, target in local.targets : key if contains(local.read_regions, target.region) && lookup(local.live_modes, key, "") != var.mode])
   drifted_regions   = sort(distinct([for key in local.drifted_endpoints : local.targets[key].region]))
 
   openai_zdr_status = var.check_openai_zdr ? data.external.live.result.openai_zdr_status : null
   openai_zdr_error  = var.check_openai_zdr ? data.external.live.result.openai_zdr_error : ""
 }
 
-# Reads the live mode for every Region and endpoint at plan time, so drift
+# Reads the live mode for every Region in read_regions and every endpoint at plan time, so drift
 # shows in the plan. Also reads the openai-zdr enrollment status once.
 data "external" "live" {
   program = [local.script, "read"]
 
   query = {
-    regions          = join(",", var.regions)
+    regions          = join(",", local.read_regions)
     endpoints        = join(",", var.endpoints)
     check_openai_zdr = tostring(var.check_openai_zdr)
     role_arn         = local.read_role_arn == null ? "" : local.read_role_arn
     profile          = var.profile == null ? "" : var.profile
     session_name     = var.session_name
+  }
+
+  lifecycle {
+    precondition {
+      condition     = alltrue([for region in local.read_regions : contains(var.regions, region)])
+      error_message = "Each Region in read_regions must also be in regions."
+    }
   }
 }
 

@@ -16,6 +16,17 @@ variable "regions" {
   }
 }
 
+variable "read_regions" {
+  description = "Regions the plan-time read checks. Each must also be in regions. Null reads every Region in regions. Give a subset where a service control policy denies the read role the other Regions, for example a Control Tower Region deny. The apply still sets every Region in regions. A Region that is not read is never reported as drifted, so its setter runs only when it is created."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = var.read_regions == null || length(coalesce(var.read_regions, [])) > 0
+    error_message = "read_regions must be null or name at least one Region."
+  }
+}
+
 variable "mode" {
   description = "Target data retention mode. One of default, none, aws_review, provider_data_share, inherit. none is zero data retention."
   type        = string
